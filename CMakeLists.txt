@@ -93,6 +93,7 @@ target_link_libraries(module_tool PRIVATE Qt6::Widgets Qt6::Network)
 include(CTest)
 if(BUILD_TESTING)
     add_executable(protocol_tests tests/protocol_tests.cpp
+        src/maps/ModuleMaps.cpp
         src/protocol/BootloaderProtocol.cpp src/protocol/Pdp.cpp)
     target_include_directories(protocol_tests PRIVATE src)
     target_link_libraries(protocol_tests PRIVATE Qt6::Core Qt6::Network)

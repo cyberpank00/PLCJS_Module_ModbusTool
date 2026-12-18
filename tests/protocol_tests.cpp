@@ -1,9 +1,46 @@
+#include "maps/ModuleMaps.h"
 #include "protocol/BootloaderProtocol.h"
 #include "protocol/Pdp.h"
+#include <QSet>
 #include <cassert>
+
+static void testVoltageOutputs()
+{
+    using namespace maps;
+    const int index = mapNames().indexOf(QStringLiteral("8AOV"));
+    assert(index >= 0 && mapIdForIndex(index) == MapId::M8AOV);
+    QSet<int> holding, input;
+    for (const auto &r : entriesFor(MapId::M8AOV)) {
+        auto &seen = r.type == RegEntry::Holding ? holding : input;
+        for (int i = 0; i < (r.fmt == RegEntry::U16 ? 1 : 2); ++i) {
+            assert(!seen.contains(r.addr + i));
+            seen.insert(r.addr + i);
+        }
+        if (r.type == RegEntry::Input) {
+            assert(!r.writable);
+            if (r.addr == 125) assert(r.decode(0x08a8) == QStringLiteral("8AOV"));
+            if (r.addr == 300) assert(r.decode(0xffff).startsWith(QStringLiteral("-1")));
+            if (r.addr == 324) assert(r.decode(0x8200).contains(QStringLiteral("SERVICE")));
+            if (r.addr == 327 || r.addr == 345) assert(r.fmt == RegEntry::U32);
+        } else {
+            assert(r.writable == (r.addr != 130 && r.addr != 203 && r.addr != 208));
+            if (r.addr == 205) assert(r.fmt == RegEntry::I32);
+            if (r.addr == 203 || r.addr == 209 || r.addr == 211) assert(r.fmt == RegEntry::U32);
+            if (r.addr == 118) assert(r.actions.size() == 3); // No 8AOC power-cycle trigger.
+            if (r.addr >= 200) assert(r.actions.isEmpty());
+        }
+    }
+    for (int a = 0; a <= 347; ++a) {
+        assert(holding.contains(a) == (a <= 23 || (a >= 101 && a <= 119) || a == 130 ||
+                                       (a >= 140 && a <= 151) || (a >= 200 && a <= 212)));
+        assert(input.contains(a) == ((a >= 120 && a <= 123) || a == 125 || a == 126 ||
+                                     a == 129 || a == 130 || a >= 300));
+    }
+}
 
 int main()
 {
+    testVoltageOutputs();
     const QString mac = QStringLiteral("02:00:12:34:56:78");
     QVector<quint16> regs(boot::IR_COUNT_WITH_MAC, 0);
     regs[0] = 0xb007; regs[1] = 0x10ad; regs[3] = 0x0108;

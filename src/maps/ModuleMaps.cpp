@@ -54,6 +54,7 @@ QString decodeModuleId(quint16 v)
     case 0x08A0: return QStringLiteral("8AOC");
     case 0x08A7: return QStringLiteral("8UAI");
     case 0x08A5: return QStringLiteral("8AIV");
+    case 0x08A8: return QStringLiteral("8AOV");
     case 0x04DD: return QStringLiteral("4RD");
     default: return QStringLiteral("0x%1").arg(v, 4, 16, QChar('0')).toUpper();
     }
@@ -539,7 +540,7 @@ QVector<RegEntry> build8AIC()
     }
 
     // Nominal shunt / reference (holding float32).
-    e.push_back(T{QStringLiteral("R_shunt ном., Ом"), 620, RegEntry::Holding, true, nullptr, QStringLiteral("float, 89.9"), RegEntry::F32});
+    e.push_back(T{QStringLiteral("R_shunt ном., Ом"), 620, RegEntry::Holding, true, nullptr, QStringLiteral("float, 82.5 (HW 1.0)"), RegEntry::F32});
     e.push_back(T{QStringLiteral("V_REF ном., В"),    622, RegEntry::Holding, true, nullptr, QStringLiteral("float, 2.048"), RegEntry::F32});
 
     return e;
@@ -868,6 +869,36 @@ QString decodeAivModuleFlags(quint16 v)
     return parts.isEmpty() ? QStringLiteral("—") : parts.join(QStringLiteral(", "));
 }
 
+void appendAnalogGlobals(QVector<RegEntry> &e)
+{
+    using T = RegEntry;
+    // Global input registers.
+    e.push_back(T{QStringLiteral("Версия FW (major)"), 120, RegEntry::Input, false, nullptr, {}});
+    e.push_back(T{QStringLiteral("Версия FW (minor)"), 121, RegEntry::Input, false, nullptr, {}});
+    e.push_back(T{QStringLiteral("Uptime, с (low)"),  122, RegEntry::Input, false, nullptr, {}});
+    e.push_back(T{QStringLiteral("Uptime, с (high)"), 123, RegEntry::Input, false, nullptr, {}});
+    e.push_back(T{QStringLiteral("Module ID"),        125, RegEntry::Input, false, decodeModuleId, {}});
+    e.push_back(T{QStringLiteral("Температура чипа"),  126, RegEntry::Input, false, decodeDeciCelsius, {}});
+    e.push_back(T{QStringLiteral("Счётчик сохранений настроек"), 129, RegEntry::Input, false, nullptr, {}});
+    e.push_back(T{QStringLiteral("Результат последнего сохранения"), 130, RegEntry::Input, false, decodeSaveResult, {}});
+
+    // Global holding registers.
+    e.push_back(T{QStringLiteral("Режим LED"),         101, RegEntry::Holding, true, decodeLedMode, QStringLiteral("0=OFF 1=ON 2=SM")});
+    e.push_back(T{QStringLiteral("Modbus slave id"),   102, RegEntry::Holding, true, nullptr, QStringLiteral("1..247")});
+    e.push_back(T{QStringLiteral("Modbus TCP порт"),   103, RegEntry::Holding, true, nullptr, QStringLiteral(">0")});
+    for (int i = 0; i < 4; ++i)
+        e.push_back(T{QStringLiteral("IP октет %1").arg(i + 1), quint16(104 + i), RegEntry::Holding, true, nullptr, QStringLiteral("0..255")});
+    for (int i = 0; i < 4; ++i)
+        e.push_back(T{QStringLiteral("Netmask октет %1").arg(i + 1), quint16(108 + i), RegEntry::Holding, true, nullptr, QStringLiteral("0..255")});
+    for (int i = 0; i < 4; ++i)
+        e.push_back(T{QStringLiteral("Gateway октет %1").arg(i + 1), quint16(112 + i), RegEntry::Holding, true, nullptr, QStringLiteral("0..255")});
+    e.push_back(T{QStringLiteral("Сетевой режим"), 116, RegEntry::Holding, true, decodeNetMode, QStringLiteral("0=static 1=DHCP 2=link-local")});
+    e.push_back(T{QStringLiteral("Сохранить (trigger)"),      117, RegEntry::Holding, true, nullptr, QStringLiteral("0xA5A5")});
+    e.push_back(T{QStringLiteral("Сервисные команды (trigger)"), 118, RegEntry::Holding, true, nullptr, QStringLiteral("0xB00B reboot / 0xB007 boot / 0x8863 KSZ reset")});
+    e.push_back(T{QStringLiteral("Сброс к заводским (trig.)"), 119, RegEntry::Holding, true, nullptr, QStringLiteral("0xDEAD")});
+    e.push_back(T{QStringLiteral("Температура чипа (HR)"), 130, RegEntry::Holding, false, decodeDeciCelsius, {}});
+}
+
 QVector<RegEntry> build8AIV()
 {
     using T = RegEntry;
@@ -919,37 +950,13 @@ QVector<RegEntry> build8AIV()
     for (int ch = 0; ch < 8; ++ch)
         e.push_back(T{QStringLiteral("Кан.%1 выборок на 0x0000").arg(ch + 1), quint16(404 + ch), RegEntry::Input, false, nullptr, {}});
 
-    // Global input registers.
-    e.push_back(T{QStringLiteral("Версия FW (major)"), 120, RegEntry::Input, false, nullptr, {}});
-    e.push_back(T{QStringLiteral("Версия FW (minor)"), 121, RegEntry::Input, false, nullptr, {}});
-    e.push_back(T{QStringLiteral("Uptime, с (low)"),  122, RegEntry::Input, false, nullptr, {}});
-    e.push_back(T{QStringLiteral("Uptime, с (high)"), 123, RegEntry::Input, false, nullptr, {}});
-    e.push_back(T{QStringLiteral("Module ID"),        125, RegEntry::Input, false, decodeModuleId, {}});
-    e.push_back(T{QStringLiteral("Температура чипа"),  126, RegEntry::Input, false, decodeDeciCelsius, {}});
+    appendAnalogGlobals(e);
     e.push_back(T{QStringLiteral("Флаги модуля"),      127, RegEntry::Input, false, decodeAivModuleFlags, {}});
     e.push_back(T{QStringLiteral("Отсчётов на канал за окно"), 128, RegEntry::Input, false, nullptr, {}});
-    e.push_back(T{QStringLiteral("Счётчик сохранений настроек"), 129, RegEntry::Input, false, nullptr, {}});
-    e.push_back(T{QStringLiteral("Результат последнего сохранения"), 130, RegEntry::Input, false, decodeSaveResult, {}});
     e.push_back(T{QStringLiteral("Окон измерения (счётчик)"), 131, RegEntry::Input, false, nullptr, {}});
     e.push_back(T{QStringLiteral("Переполнений слота"), 132, RegEntry::Input, false, nullptr, {}});
     e.push_back(T{QStringLiteral("Ошибок регистров диапазона"), 133, RegEntry::Input, false, nullptr, {}});
     e.push_back(T{QStringLiteral("Попыток запуска АЦП"), 134, RegEntry::Input, false, nullptr, {}});
-
-    // Global holding registers.
-    e.push_back(T{QStringLiteral("Режим LED"),         101, RegEntry::Holding, true, decodeLedMode, QStringLiteral("0=OFF 1=ON 2=SM")});
-    e.push_back(T{QStringLiteral("Modbus slave id"),   102, RegEntry::Holding, true, nullptr, QStringLiteral("1..247")});
-    e.push_back(T{QStringLiteral("Modbus TCP порт"),   103, RegEntry::Holding, true, nullptr, QStringLiteral(">0")});
-    for (int i = 0; i < 4; ++i)
-        e.push_back(T{QStringLiteral("IP октет %1").arg(i + 1), quint16(104 + i), RegEntry::Holding, true, nullptr, QStringLiteral("0..255")});
-    for (int i = 0; i < 4; ++i)
-        e.push_back(T{QStringLiteral("Netmask октет %1").arg(i + 1), quint16(108 + i), RegEntry::Holding, true, nullptr, QStringLiteral("0..255")});
-    for (int i = 0; i < 4; ++i)
-        e.push_back(T{QStringLiteral("Gateway октет %1").arg(i + 1), quint16(112 + i), RegEntry::Holding, true, nullptr, QStringLiteral("0..255")});
-    e.push_back(T{QStringLiteral("Сетевой режим"), 116, RegEntry::Holding, true, decodeNetMode, QStringLiteral("0=static 1=DHCP 2=link-local")});
-    e.push_back(T{QStringLiteral("Сохранить (trigger)"),      117, RegEntry::Holding, true, nullptr, QStringLiteral("0xA5A5")});
-    e.push_back(T{QStringLiteral("Сервисные команды (trigger)"), 118, RegEntry::Holding, true, nullptr, QStringLiteral("0xB00B reboot / 0xB007 boot / 0x8863 KSZ reset")});
-    e.push_back(T{QStringLiteral("Сброс к заводским (trig.)"), 119, RegEntry::Holding, true, nullptr, QStringLiteral("0xDEAD")});
-    e.push_back(T{QStringLiteral("Температура чипа (HR)"), 130, RegEntry::Holding, false, decodeDeciCelsius, {}});
     e.push_back(T{QStringLiteral("Команда канала"), 131, RegEntry::Holding, true, nullptr,
                   QStringLiteral("0xA200+ch = %1+ch RESTART  |  0xA300 = %2 APPLY (ch 0..7)")
                       .arg(0xA200).arg(0xA300)});
@@ -971,6 +978,92 @@ QVector<RegEntry> build8AIV()
     return e;
 }
 
+// 8AOV: status bits and register addresses mirror modbus_app.h (FW 1.0).
+QString decodeAovChannel(quint16 v)
+{
+    static const char *names[] = {"OVERLOAD", "EXT_VOLTAGE", "SETPOINT_CLAMPED",
+        "SUBSTITUTE_ACTIVE", "DISABLED", "NOT_VALID", "DIAG_BLANKED"};
+    QStringList flags;
+    for (int bit = 0; bit < 7; ++bit)
+        if (v & (1u << bit)) flags << QString::fromLatin1(names[bit]);
+    return flags.isEmpty() ? QStringLiteral("OK") : flags.join(QStringLiteral(", "));
+}
+
+QString decodeAovModule(quint16 v)
+{
+    static const char *names[] = {"ANA_POWER_FAIL", "DAC_COMM_FAIL", "DAC_FAIL",
+        "DAC_REF_ALARM", "ADC_COMM_FAIL", "NOT_CALIBRATED", "CAL_CRC_ERROR",
+        "COMM_TIMEOUT", "PARAM_CRC_ERROR", "SERVICE"};
+    QStringList flags;
+    for (int bit = 0; bit < 10; ++bit)
+        if (v & (1u << bit)) flags << QString::fromLatin1(names[bit]);
+    if (v & 0x8000) flags << QStringLiteral("ANY_ERROR");
+    return flags.isEmpty() ? QStringLiteral("OK") : flags.join(QStringLiteral(", "));
+}
+
+QString decodeAovResult(quint16 v)
+{
+    static const char *names[] = {"OK", "Состояние", "Точки", "k_dac", "b_dac",
+                                  "k_adc", "b_adc", "Flash", "Аргумент"};
+    if (v == 0xffff) return QStringLiteral("Занято");
+    return v < 9 ? QString::fromUtf8(names[v]) : QStringLiteral("?");
+}
+
+QVector<RegEntry> build8AOV()
+{
+    using T = RegEntry;
+    QVector<T> e;
+    auto channels = [&](quint16 base, const QString &name, const QString &hint = {},
+                        QString (*decode)(quint16) = nullptr) {
+        const bool writable = base < 24;
+        for (int ch = 0; ch < 8; ++ch)
+            e.push_back(T{QStringLiteral("Кан.%1 %2").arg(ch + 1).arg(name), quint16(base + ch),
+                          writable ? T::Holding : T::Input, writable, decode, hint});
+    };
+    channels(0, QStringLiteral("уставка S7"), QStringLiteral("0..32511; 27648 = 10 В"));
+    channels(8, QStringLiteral("уставка, мВ"), QStringLiteral("0..11759; та же уставка"));
+    channels(16, QStringLiteral("замещение S7"), QStringLiteral("0..32511"));
+    appendAnalogGlobals(e);
+    auto hr = [&](quint16 addr, const char *name, const char *hint, T::Fmt fmt = T::U16) {
+        e.push_back(T{QString::fromUtf8(name), addr, T::Holding, true, nullptr, QString::fromUtf8(hint), fmt});
+    };
+    hr(140, "Маска включения каналов", "0..0xFF");
+    hr(141, "Маска диагностики", "0..0xFF");
+    hr(142, "Порог диагностики, мВ", "50..5000; без калибровки минимум 500");
+    hr(143, "Задержка диагностики, мс", "5..5000");
+    hr(144, "Пауза после изменения, мс", "0..2000");
+    hr(145, "Перегрузка", "0=удержание, 1=0 В и повтор");
+    hr(146, "Период повтора, с", "1..600");
+    hr(147, "Таймаут связи, мс", "0=выкл, 100..60000");
+    hr(148, "Потеря связи", "0=удержание, 1=замещение");
+    hr(149, "Запуск", "0=0 В, 1=замещение");
+    hr(150, "Диапазон", "0=0..10 В");
+    hr(151, "Сброс параметров без сети", "0x5A5A; без сохранения");
+    hr(200, "Сервисный режим", "0xCA1B=вход, 0=выход; диагностика и таймаут отключены");
+    hr(201, "Сервис: канал", "0..7");
+    hr(202, "Сервис: код ЦАП", "0..65535");
+    e.push_back(T{QStringLiteral("Сумма 64 отсчётов АЦП"), 203, T::Holding, false, nullptr, {}, T::U32});
+    hr(205, "Измеренное напряжение, мкВ", "int32", T::I32);
+    e.push_back(T{QStringLiteral("Результат команды"), 208, T::Holding, false, decodeAovResult, {}});
+    hr(209, "Сервис: серийный номер", "uint32", T::U32);
+    hr(211, "Сервис: дата калибровки", "Unix, uint32", T::U32);
+    // The online tab writes in row order: submit service data before the command.
+    hr(207, "Сервисная команда", "1/2=точка, 3=расчёт, 4=запись Flash, 5=отмена, 6=перезапуск DC/DC");
+    channels(300, QStringLiteral("обратная связь, мВ"), {},
+             [](quint16 v) { return QStringLiteral("%1 мВ").arg(qint16(v)); });
+    channels(308, QStringLiteral("применённое значение S7"));
+    channels(316, QStringLiteral("статус"), {}, decodeAovChannel);
+    e.push_back(T{QStringLiteral("Статус модуля"), 324, T::Input, false, decodeAovModule, {}});
+    e.push_back(T{QStringLiteral("Ошибки SPI ЦАП"), 325, T::Input, false, nullptr, {}});
+    e.push_back(T{QStringLiteral("Ошибки АЦП"), 326, T::Input, false, nullptr, {}});
+    e.push_back(T{QStringLiteral("Дата калибровки, Unix"), 327, T::Input, false, nullptr, {}, T::U32});
+    channels(329, QStringLiteral("код ЦАП"));
+    channels(337, QStringLiteral("код АЦП"));
+    e.push_back(T{QStringLiteral("Серийный номер"), 345, T::Input, false, nullptr, {}, T::U32});
+    e.push_back(T{QStringLiteral("Перезапуски DC/DC"), 347, T::Input, false, nullptr, {}});
+    return e;
+}
+
 } // namespace
 
 // ---- Public API ------------------------------------------------------------
@@ -984,6 +1077,7 @@ QVector<QString> mapNames()
         QStringLiteral("8AOC"),
         QStringLiteral("8UAI"),
         QStringLiteral("8AIV"),
+        QStringLiteral("8AOV"),
     };
 }
 
@@ -997,6 +1091,7 @@ MapId mapIdForIndex(int index)
     case 4:  return MapId::M8AOC;
     case 5:  return MapId::M8UAI;
     case 6:  return MapId::M8AIV;
+    case 7:  return MapId::M8AOV;
     default: return MapId::M12DI;
     }
 }
@@ -1096,6 +1191,7 @@ QVector<RegEntry> entriesFor(MapId id)
     case MapId::M8AOC: e = build8AOC(); break;
     case MapId::M8UAI: e = build8UAI(); break;
     case MapId::M8AIV: e = build8AIV(); break;
+    case MapId::M8AOV: e = build8AOV(); break;
     case MapId::Free:  return {};
     }
     attachStandardActions(e, id == MapId::M8AOC, id != MapId::M8AIV);

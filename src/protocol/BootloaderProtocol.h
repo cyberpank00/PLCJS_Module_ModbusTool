@@ -18,7 +18,7 @@ constexpr char    kDefaultBootIp[]  = "192.168.1.2";
 constexpr char    kDefaultAppIp[]   = "192.168.1.10";
 
 constexpr quint32 kProductIdDefault = 0x504C1201u; // 12di; fallback only
-constexpr quint16 kHwRevisionDefault = 0x0101u; // (major<<8)|minor for OTA params
+constexpr quint16 kHwRevisionDefault = 0x0200u; // 12DI HW 2.0; actual OTA identity comes from the image
 constexpr quint32 kBootloaderMagic  = 0xB00710ADu;
 
 constexpr int     kFwMaxBlockSize   = 240;          // bytes, must match flash_map.h

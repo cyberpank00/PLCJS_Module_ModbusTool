@@ -8,7 +8,7 @@
 // Named Modbus register maps ("карты") for the PLCJS ETH I/O modules, used by
 // the Онлайн tab to present labelled rows instead of raw addresses.
 //
-// Maps: 12DI, 12DO, 4RTD (HW2.1), 8AIC, 8AOC, 8UAI and 8AIV. Each mirrors the header comment of
+// Maps: 12DI, 12DO, 4RTD (HW2.1), 8AIC, 8AOC, 8UAI, 8AIV and 8AOV. Each mirrors the header comment of
 // modbus_app.h in the corresponding firmware repository.
 namespace maps {
 
@@ -31,8 +31,7 @@ struct Choice {
 // A single register row in a module map.
 struct RegEntry {
     enum Type { Input, Holding }; // FC04 (read-only) vs FC03/FC06 (read/write)
-    enum Fmt  { U16, F32, I32 };  // 1 register (uint16) vs 2 registers (float32
-                                  // IEEE-754 / signed int32, HIGH word first)
+    enum Fmt  { U16, F32, I32, U32 };  // All 32-bit values are HIGH word first.
 
     QString name;      // human-readable label shown in the "Имя" column
     quint16 addr;      // Modbus register address
@@ -48,7 +47,7 @@ struct RegEntry {
     // (e.g. accepted range or magic value). May be empty.
     QString writeHint;
 
-    // Value width / interpretation. F32 / I32 span two consecutive registers.
+    // Value width / interpretation. F32 / I32 / U32 span two registers.
     Fmt fmt = U16;
 
     // Buttons rendered next to the write field (see MagicAction). Filled by
@@ -71,6 +70,7 @@ enum class MapId {
     M8AOC,  // 8x 0-20 mA current outputs
     M8UAI,  // 8x universal analog inputs (ADS8688)
     M8AIV,  // 8x isolated voltage inputs (ADS8688)
+    M8AOV,  // 8x voltage outputs (DAC80508 + MCP3008)
 };
 
 // Display names for the "Карта модуля" combo box, index-aligned with allMaps().

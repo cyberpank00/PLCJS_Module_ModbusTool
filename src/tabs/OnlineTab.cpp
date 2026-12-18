@@ -58,9 +58,13 @@ int readSaveCount(ModbusTcpClient &c)
 
 // Action registers (save/reboot/boot/factory/KSZ reset/calibration commit and
 // erase arm) are write-only triggers: they never read back as written.
-bool isTriggerAddr(quint16 a)
+bool verifyAfterSave(maps::MapId id, quint16 a)
 {
-    return (a >= 117 && a <= 119) || a == 131 || a == 132;
+    if (id == maps::MapId::M8AOV) {
+        // Setpoints and service/calibration data are not module settings.
+        return (a >= 16 && a <= 23) || (a >= 101 && a <= 116) || (a >= 140 && a <= 150);
+    }
+    return !(a >= 117 && a <= 119) && a != 131 && a != 132;
 }
 } // namespace
 
@@ -285,6 +289,8 @@ void OnlineTab::buildMapRows(const QVector<maps::RegEntry> &entries)
             typeText += QStringLiteral("·f32");
         else if (e.fmt == maps::RegEntry::I32)
             typeText += QStringLiteral("·i32");
+        else if (e.fmt == maps::RegEntry::U32)
+            typeText += QStringLiteral("·u32");
         auto *type = new QTableWidgetItem(typeText);
         type->setFlags(type->flags() & ~Qt::ItemIsEditable);
         type->setTextAlignment(Qt::AlignCenter);
@@ -450,12 +456,13 @@ void OnlineTab::writeMagic(quint16 addr, quint16 value, const QString &label, bo
     QVector<RegExpect> snapshot;
     if (isSave) {
         // Remember the live config so it can be compared after the save.
+        const auto id = maps::mapIdForIndex(m_map->currentIndex());
         for (const Row &r : std::as_const(m_rows)) {
-            if (!r.writable || r.addrEditable || isTriggerAddr(r.addr)) continue;
+            if (!r.writable || r.addrEditable || !verifyAfterSave(id, r.addr)) continue;
             RegExpect e;
             e.addr = r.addr;
             QVector<quint16> got;
-            if (c->readHoldingRegisters(r.addr, r.fmt == maps::RegEntry::F32 ? 2 : 1, got)) {
+            if (c->readHoldingRegisters(r.addr, r.fmt == maps::RegEntry::U16 ? 1 : 2, got)) {
                 e.words = got;
                 snapshot.push_back(e);
             }
@@ -572,12 +579,13 @@ void OnlineTab::onRead()
             m_table->item(row, ColHex)->setText(
                 QStringLiteral("0x%1").arg(bits, 8, 16, QChar('0')).toUpper());
             m_table->item(row, ColDecoded)->setText(QStringLiteral("float32"));
-        } else if (info.fmt == maps::RegEntry::I32) {
+        } else if (info.fmt == maps::RegEntry::I32 || info.fmt == maps::RegEntry::U32) {
             const quint32 bits = (quint32(regs[0]) << 16) | quint32(regs[1]);
-            m_table->item(row, ColDec)->setText(QString::number(qint32(bits)));
+            const bool signedValue = info.fmt == maps::RegEntry::I32;
+            m_table->item(row, ColDec)->setText(signedValue ? QString::number(qint32(bits)) : QString::number(bits));
             m_table->item(row, ColHex)->setText(
                 QStringLiteral("0x%1").arg(bits, 8, 16, QChar('0')).toUpper());
-            m_table->item(row, ColDecoded)->setText(QStringLiteral("int32"));
+            m_table->item(row, ColDecoded)->setText(signedValue ? QStringLiteral("int32") : QStringLiteral("uint32"));
         } else {
             const quint16 v = regs.first();
             m_table->item(row, ColDec)->setText(QString::number(v));
@@ -634,23 +642,29 @@ void OnlineTab::onWrite()
         // Defer the save trigger; it is written after the loop.
         if (addr == kSaveTrigAddr) { saveRow = row; continue; }
 
-        if (info.fmt == maps::RegEntry::F32) {
-            // Float32 registers: parse a decimal value, write two registers
-            // (HIGH word first) with FC16.
-            bool okf = false;
-            const float f = text.toFloat(&okf);
-            if (!okf) {
-                setNotice(QStringLiteral("Строка %1: неверное float-значение '%2'").arg(row + 1).arg(text), true);
+        if (info.fmt != maps::RegEntry::U16) {
+            bool valid = false;
+            quint16 hi = 0, lo = 0;
+            if (info.fmt == maps::RegEntry::F32) {
+                const float f = text.toFloat(&valid);
+                floatToRegs(f, hi, lo);
+            } else {
+                const bool hex = text.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive);
+                const quint32 bits = hex ? text.mid(2).toUInt(&valid, 16)
+                    : info.fmt == maps::RegEntry::I32 ? quint32(text.toInt(&valid)) : text.toUInt(&valid);
+                hi = quint16(bits >> 16);
+                lo = quint16(bits);
+            }
+            if (!valid) {
+                setNotice(QStringLiteral("Строка %1: неверное 32-битное значение '%2'").arg(row + 1).arg(text), true);
                 return;
             }
-            quint16 hi = 0, lo = 0;
-            floatToRegs(f, hi, lo);
             if (!c.writeMultipleRegisters(addr, {hi, lo})) {
                 setNotice(QStringLiteral("Строка %1: %2").arg(row + 1).arg(c.lastError()), true);
                 return;
             }
             ++written;
-            if (!isTriggerAddr(addr)) expect.push_back({addr, {hi, lo}});
+            if (verifyAfterSave(id, addr)) expect.push_back({addr, {hi, lo}});
             continue;
         }
 
@@ -667,7 +681,7 @@ void OnlineTab::onWrite()
             return;
         }
         ++written;
-        if (!isTriggerAddr(addr)) expect.push_back({addr, {quint16(value)}});
+        if (verifyAfterSave(id, addr)) expect.push_back({addr, {quint16(value)}});
     }
 
     // Deferred save trigger, written last so all config writes are persisted.
